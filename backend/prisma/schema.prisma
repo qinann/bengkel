@@ -1,0 +1,768 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "mysql"
+  url      = env("DATABASE_URL")
+}
+
+enum UserStatus {
+  ACTIVE
+  INACTIVE
+  PENDING
+  SUSPENDED
+}
+
+enum VehicleStatus {
+  AKTIF
+  MAINTENANCE
+  NONAKTIF
+  RUSAK
+  DIJUAL
+}
+
+enum SparePartStatus {
+  TERSEDIA
+  RENDAH
+  HABIS
+  DISCONTINUED
+}
+
+enum SupplierStatus {
+  VERIFIED
+  PENDING
+  SUSPENDED
+  BLACKLIST
+}
+
+enum WarehouseType {
+  ISS_PUSAT
+  CABANG
+  CUSTOMER
+  SUPPLIER
+}
+
+enum WarehouseStatus {
+  ACTIVE
+  INACTIVE
+}
+
+enum TransferStatus {
+  DRAFT
+  DIKIRIM
+  DITERIMA
+  DIBATALKAN
+}
+
+enum WorkOrderPriority {
+  NORMAL
+  URGENT
+  CRITICAL
+}
+
+enum WorkOrderJobType {
+  PREVENTIVE_MAINTENANCE
+  CORRECTIVE_MAINTENANCE
+  EMERGENCY_REPAIR
+  ROUTINE_SERVICE
+  REPLACEMENT_PART
+  INSPECTION
+}
+
+enum WorkOrderStatus {
+  DRAFT
+  OPEN
+  ASSIGNED
+  IN_PROGRESS
+  WAITING_SPARE_PART
+  COMPLETED
+  APPROVED
+  CANCELLED
+}
+
+enum PRStatus {
+  DRAFT
+  SUBMITTED
+  APPROVED
+  REJECTED
+  CONVERTED_TO_PO
+  CANCELLED
+}
+
+enum POType {
+  CUSTOMER_PO
+  SUPPLIER_PO
+}
+
+enum POStatus {
+  DRAFT
+  SUBMITTED
+  APPROVED
+  SENT_TO_SUPPLIER
+  CONFIRMED
+  PARTIALLY_DELIVERED
+  DELIVERED
+  INVOICED
+  PAID
+  CANCELLED
+}
+
+enum DeliveryStatus {
+  DRAFT
+  PREPARED
+  SHIPPED
+  IN_TRANSIT
+  DELIVERED
+  RECEIVED
+  PARTIAL_RECEIVED
+  CANCELLED
+}
+
+enum InvoiceType {
+  SUPPLIER
+  CUSTOMER
+  FINANCING
+}
+
+enum InvoiceStatus {
+  DRAFT
+  ISSUED
+  SUBMITTED
+  APPROVED
+  WAITING_PAYMENT
+  PARTIALLY_PAID
+  PAID
+  OVERDUE
+  CANCELLED
+}
+
+enum PaymentType {
+  CUSTOMER_PAYMENT
+  SUPPLIER_PAYMENT
+  BANK_DISBURSEMENT
+  REPAYMENT_TO_BANK
+  PARTIAL_PAYMENT
+}
+
+enum PaymentStatus {
+  PENDING
+  VERIFIED
+  PARTIAL
+  PAID
+  FAILED
+  CANCELLED
+}
+
+enum FinancingStatus {
+  DRAFT
+  SUBMITTED
+  UNDER_REVIEW
+  APPROVED
+  REJECTED
+  DISBURSED
+  WAITING_REPAYMENT
+  PAID
+  OVERDUE
+  CLOSED
+}
+
+model Role {
+  id          Int              @id @default(autoincrement())
+  name        String           @unique
+  description String?
+  users       User[]
+  permissions RolePermission[]
+  createdAt   DateTime         @default(now())
+  updatedAt   DateTime         @updatedAt
+}
+
+model Permission {
+  id          Int              @id @default(autoincrement())
+  key         String           @unique
+  description String?
+  roles       RolePermission[]
+}
+
+model RolePermission {
+  roleId       Int
+  permissionId Int
+  role         Role       @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  permission   Permission @relation(fields: [permissionId], references: [id], onDelete: Cascade)
+
+  @@id([roleId, permissionId])
+}
+
+model Customer {
+  id             Int       @id @default(autoincrement())
+  companyName    String    @unique
+  picName        String?
+  picEmail       String?
+  picPhone       String?
+  address        String?
+  npwp           String?
+  businessType   String?
+  branchCount    Int       @default(0)
+  vehicleCount   Int       @default(0)
+  status         String    @default("Active")
+  partnershipAt  DateTime?
+  notes          String?
+  branches       Branch[]
+  warehouses     Warehouse[]
+  vehicles       Vehicle[]
+  users          User[]
+  purchaseOrders PurchaseOrder[]
+  deliveries     Delivery[]
+  invoices       Invoice[]
+  financingReqs  FinancingRequest[]
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+}
+
+model Branch {
+  id           Int        @id @default(autoincrement())
+  name         String
+  customerId   Int
+  address      String?
+  city         String?
+  province     String?
+  picName      String?
+  picPhone     String?
+  picEmail     String?
+  vehicleCount Int        @default(0)
+  status       String     @default("Active")
+  customer     Customer   @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  warehouses   Warehouse[]
+  vehicles     Vehicle[]
+  users        User[]
+  workOrders   WorkOrder[]
+  stockOuts    StockOut[]
+  purchaseReqs PurchaseRequest[]
+  purchaseOrds PurchaseOrder[]
+  deliveries   Delivery[]
+  invoices     Invoice[]
+  createdAt    DateTime   @default(now())
+  updatedAt    DateTime   @updatedAt
+}
+
+model Supplier {
+  id            Int            @id @default(autoincrement())
+  supplierName  String
+  companyName   String?
+  picName       String?
+  email         String?
+  phone         String?
+  address       String?
+  npwp          String?
+  productCategory String?
+  leadTimeDays  Int?
+  paymentTerms  String?
+  verification  SupplierStatus @default(PENDING)
+  rating        Int?
+  notes         String?
+  spareParts    SparePart[]
+  warehouses    Warehouse[]
+  users         User[]
+  purchaseOrds  PurchaseOrder[]
+  stockIns      StockIn[]
+  deliveries    Delivery[]
+  invoices      Invoice[]
+  financingReqs FinancingRequest[]
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+}
+
+model Bank {
+  id        Int      @id @default(autoincrement())
+  name      String
+  email     String?
+  phone     String?
+  address   String?
+  users     User[]
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model User {
+  id           Int        @id @default(autoincrement())
+  username     String     @unique
+  fullName     String
+  email        String?
+  phone        String?
+  passwordHash String
+  roleId       Int
+  customerId   Int?
+  branchId     Int?
+  supplierId   Int?
+  bankId       Int?
+  status       UserStatus @default(ACTIVE)
+  profilePhoto String?
+  createdAt    DateTime   @default(now())
+  lastLoginAt  DateTime?
+
+  role     Role     @relation(fields: [roleId], references: [id], onDelete: Restrict)
+  customer Customer? @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  branch   Branch?   @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  supplier Supplier? @relation(fields: [supplierId], references: [id], onDelete: SetNull)
+  bank     Bank?     @relation(fields: [bankId], references: [id], onDelete: SetNull)
+
+  receivedStockIns StockIn[]  @relation("StockInReceiver")
+  stockOuts        StockOut[] @relation("StockOutOfficer")
+  transfersSent    StockTransfer[] @relation("TransferSender")
+  transfersReceived StockTransfer[] @relation("TransferReceiver")
+  workOrdersTech   WorkOrder[] @relation("WorkOrderTech")
+  workOrdersReq    PurchaseRequest[] @relation("PRRequester")
+  prsApproved      PurchaseRequest[] @relation("PRApprover")
+  auditLogs        AuditLog[]
+}
+
+model Warehouse {
+  id          Int            @id @default(autoincrement())
+  name        String
+  type        WarehouseType
+  customerId  Int?
+  branchId    Int?
+  supplierId  Int?
+  address     String?
+  picName     String?
+  picPhone    String?
+  status      WarehouseStatus @default(ACTIVE)
+  customer    Customer?      @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  branch      Branch?        @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  supplier    Supplier?      @relation(fields: [supplierId], references: [id], onDelete: SetNull)
+  stocks      InventoryStock[]
+  stockIns    StockIn[]
+  stockOuts   StockOut[]
+  transfersFrom StockTransfer[] @relation("TransferFrom")
+  transfersTo   StockTransfer[] @relation("TransferTo")
+  deliveriesFrom Delivery[] @relation("DeliveryFrom")
+  deliveriesTo   Delivery[] @relation("DeliveryTo")
+  purchaseReqs   PurchaseRequest[]
+  createdAt   DateTime       @default(now())
+  updatedAt   DateTime       @updatedAt
+}
+
+model Vehicle {
+  id               Int          @id @default(autoincrement())
+  plateNumber      String
+  unitNumber       String?
+  type             String?
+  brand            String?
+  model            String?
+  year             Int?
+  chassisNumber    String?
+  engineNumber     String?
+  branchId         Int
+  customerId       Int?
+  lastKm           Int          @default(0)
+  lastServiceAt    DateTime?
+  nextServiceAt    DateTime?
+  status           VehicleStatus @default(AKTIF)
+  notes            String?
+  branch           Branch        @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  customer         Customer?     @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  workOrders       WorkOrder[]
+  stockOuts        StockOut[]
+  purchaseReqs     PurchaseRequest[]
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+
+  @@unique([plateNumber, branchId])
+}
+
+model SparePartCategory {
+  id        Int        @id @default(autoincrement())
+  name      String     @unique
+  spareParts SparePart[]
+}
+
+model SparePart {
+  id            Int            @id @default(autoincrement())
+  partCode      String         @unique
+  name          String
+  categoryId    Int
+  brand         String?
+  compatibleFor String?
+  unit          String?
+  purchasePrice Int            @default(0)
+  sellPrice     Int            @default(0)
+  minStock      Int            @default(0)
+  maxStock      Int            @default(0)
+  supplierId    Int?
+  description   String?
+  photoUrl      String?
+  status        SparePartStatus @default(TERSEDIA)
+  category      SparePartCategory @relation(fields: [categoryId], references: [id], onDelete: Restrict)
+  supplier      Supplier?      @relation(fields: [supplierId], references: [id], onDelete: SetNull)
+  stocks        InventoryStock[]
+  stockInItems  StockInItem[]
+  stockOutItems StockOutItem[]
+  transferItems StockTransferItem[]
+  workOrderNeeds WorkOrderSparePart[]
+  prItems       PurchaseRequestItem[]
+  poItems       PurchaseOrderItem[]
+  deliveryItems DeliveryItem[]
+  invoiceItems  InvoiceItem[]
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+}
+
+model InventoryStock {
+  id          Int       @id @default(autoincrement())
+  warehouseId Int
+  sparePartId Int
+  quantity    Int       @default(0)
+  updatedAt   DateTime  @updatedAt
+  warehouse   Warehouse @relation(fields: [warehouseId], references: [id], onDelete: Cascade)
+  sparePart   SparePart @relation(fields: [sparePartId], references: [id], onDelete: Cascade)
+
+  @@unique([warehouseId, sparePartId])
+}
+
+model StockIn {
+  id            Int       @id @default(autoincrement())
+  transactionNo String    @unique
+  date          DateTime  @default(now())
+  warehouseId   Int
+  supplierId    Int?
+  purchaseOrderId Int?
+  receivedById  Int
+  proofUrl      String?
+  notes         String?
+  warehouse     Warehouse @relation(fields: [warehouseId], references: [id], onDelete: Restrict)
+  supplier      Supplier? @relation(fields: [supplierId], references: [id], onDelete: SetNull)
+  purchaseOrder PurchaseOrder? @relation(fields: [purchaseOrderId], references: [id], onDelete: SetNull)
+  receivedBy    User      @relation("StockInReceiver", fields: [receivedById], references: [id], onDelete: Restrict)
+  items         StockInItem[]
+  createdAt     DateTime  @default(now())
+}
+
+model StockInItem {
+  id         Int      @id @default(autoincrement())
+  stockInId  Int
+  sparePartId Int
+  quantity   Int
+  purchasePrice Int
+  totalValue Int
+  stockIn    StockIn   @relation(fields: [stockInId], references: [id], onDelete: Cascade)
+  sparePart  SparePart @relation(fields: [sparePartId], references: [id], onDelete: Restrict)
+}
+
+model StockOut {
+  id            Int       @id @default(autoincrement())
+  transactionNo String    @unique
+  date          DateTime  @default(now())
+  warehouseId   Int
+  branchId      Int?
+  vehicleId     Int?
+  workOrderId   Int?
+  officerId     Int
+  notes         String?
+  warehouse     Warehouse @relation(fields: [warehouseId], references: [id], onDelete: Restrict)
+  branch        Branch?   @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  vehicle       Vehicle?  @relation(fields: [vehicleId], references: [id], onDelete: SetNull)
+  workOrder     WorkOrder? @relation(fields: [workOrderId], references: [id], onDelete: SetNull)
+  officer       User      @relation("StockOutOfficer", fields: [officerId], references: [id], onDelete: Restrict)
+  items         StockOutItem[]
+  createdAt     DateTime  @default(now())
+}
+
+model StockOutItem {
+  id         Int      @id @default(autoincrement())
+  stockOutId Int
+  sparePartId Int
+  quantity   Int
+  stockOut   StockOut  @relation(fields: [stockOutId], references: [id], onDelete: Cascade)
+  sparePart  SparePart @relation(fields: [sparePartId], references: [id], onDelete: Restrict)
+}
+
+model StockTransfer {
+  id           Int          @id @default(autoincrement())
+  transferNo   String       @unique
+  date         DateTime     @default(now())
+  fromWarehouseId Int
+  toWarehouseId   Int
+  status       TransferStatus @default(DRAFT)
+  senderId     Int
+  receiverId   Int?
+  notes        String?
+  fromWarehouse Warehouse @relation("TransferFrom", fields: [fromWarehouseId], references: [id], onDelete: Restrict)
+  toWarehouse   Warehouse @relation("TransferTo", fields: [toWarehouseId], references: [id], onDelete: Restrict)
+  sender        User      @relation("TransferSender", fields: [senderId], references: [id], onDelete: Restrict)
+  receiver      User?     @relation("TransferReceiver", fields: [receiverId], references: [id], onDelete: SetNull)
+  items         StockTransferItem[]
+  createdAt     DateTime   @default(now())
+}
+
+model StockTransferItem {
+  id           Int      @id @default(autoincrement())
+  transferId   Int
+  sparePartId  Int
+  quantity     Int
+  transfer     StockTransfer @relation(fields: [transferId], references: [id], onDelete: Cascade)
+  sparePart    SparePart     @relation(fields: [sparePartId], references: [id], onDelete: Restrict)
+}
+
+model WorkOrder {
+  id            Int             @id @default(autoincrement())
+  workOrderNo   String          @unique
+  createdAt     DateTime        @default(now())
+  branchId      Int
+  vehicleId     Int
+  vehicleKm     Int             @default(0)
+  jobType       WorkOrderJobType
+  complaint     String?
+  priority      WorkOrderPriority @default(NORMAL)
+  technicianId  Int?
+  estimatedCost Int             @default(0)
+  status        WorkOrderStatus  @default(DRAFT)
+  completedAt   DateTime?
+  resultNotes   String?
+  beforePhotoUrl String?
+  afterPhotoUrl  String?
+  branch        Branch          @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  vehicle       Vehicle         @relation(fields: [vehicleId], references: [id], onDelete: Restrict)
+  technician    User?           @relation("WorkOrderTech", fields: [technicianId], references: [id], onDelete: SetNull)
+  spareParts    WorkOrderSparePart[]
+  stockOuts     StockOut[]
+  purchaseReqs  PurchaseRequest[]
+  updatedAt     DateTime        @updatedAt
+}
+
+model WorkOrderSparePart {
+  id          Int      @id @default(autoincrement())
+  workOrderId Int
+  sparePartId Int
+  quantity    Int
+  notes       String?
+  workOrder   WorkOrder @relation(fields: [workOrderId], references: [id], onDelete: Cascade)
+  sparePart   SparePart @relation(fields: [sparePartId], references: [id], onDelete: Restrict)
+
+  @@unique([workOrderId, sparePartId])
+}
+
+model PurchaseRequest {
+  id            Int         @id @default(autoincrement())
+  prNo          String      @unique
+  prDate        DateTime    @default(now())
+  requesterId   Int
+  branchId      Int
+  warehouseId   Int
+  vehicleId     Int?
+  workOrderId   Int?
+  reason        String?
+  priority      WorkOrderPriority @default(NORMAL)
+  estimatedCost Int         @default(0)
+  status        PRStatus    @default(DRAFT)
+  approverId    Int?
+  approvalNote  String?
+  branch        Branch      @relation(fields: [branchId], references: [id], onDelete: Restrict)
+  warehouse     Warehouse   @relation(fields: [warehouseId], references: [id], onDelete: Restrict)
+  requester     User        @relation("PRRequester", fields: [requesterId], references: [id], onDelete: Restrict)
+  approver      User?       @relation("PRApprover", fields: [approverId], references: [id], onDelete: SetNull)
+  vehicle       Vehicle?    @relation(fields: [vehicleId], references: [id], onDelete: SetNull)
+  workOrder     WorkOrder?  @relation(fields: [workOrderId], references: [id], onDelete: SetNull)
+  items         PurchaseRequestItem[]
+  purchaseOrder PurchaseOrder?
+  createdAt     DateTime    @default(now())
+  updatedAt     DateTime    @updatedAt
+}
+
+model PurchaseRequestItem {
+  id        Int      @id @default(autoincrement())
+  prId      Int
+  sparePartId Int
+  quantity  Int
+  pr        PurchaseRequest @relation(fields: [prId], references: [id], onDelete: Cascade)
+  sparePart SparePart      @relation(fields: [sparePartId], references: [id], onDelete: Restrict)
+}
+
+model PurchaseOrder {
+  id           Int       @id @default(autoincrement())
+  poNo         String    @unique
+  poDate       DateTime  @default(now())
+  type         POType
+  customerId   Int?
+  branchId     Int?
+  supplierId   Int?
+  prId         Int?      @unique
+  subtotal     Int       @default(0)
+  tax          Int       @default(0)
+  shippingCost Int       @default(0)
+  grandTotal   Int       @default(0)
+  paymentTerms String?
+  dueDate      DateTime?
+  status       POStatus  @default(DRAFT)
+  attachmentUrl String?
+  notes        String?
+  customer     Customer? @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  branch       Branch?   @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  supplier     Supplier? @relation(fields: [supplierId], references: [id], onDelete: SetNull)
+  pr           PurchaseRequest? @relation(fields: [prId], references: [id], onDelete: SetNull)
+  items        PurchaseOrderItem[]
+  stockIns     StockIn[]
+  deliveries   Delivery[]
+  invoices     Invoice[]
+  financingReqs FinancingRequest[]
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @updatedAt
+}
+
+model PurchaseOrderItem {
+  id         Int      @id @default(autoincrement())
+  poId       Int
+  sparePartId Int
+  quantity   Int
+  unitPrice  Int
+  totalPrice Int
+  po         PurchaseOrder @relation(fields: [poId], references: [id], onDelete: Cascade)
+  sparePart  SparePart     @relation(fields: [sparePartId], references: [id], onDelete: Restrict)
+}
+
+model Delivery {
+  id            Int          @id @default(autoincrement())
+  deliveryNo    String       @unique
+  shippedAt     DateTime     @default(now())
+  poId          Int?
+  supplierId    Int?
+  customerId    Int?
+  branchId      Int?
+  fromWarehouseId Int
+  toWarehouseId   Int
+  deliveryNoteNo String?
+  expedition    String?
+  trackingNo    String?
+  etaAt         DateTime?
+  receivedAt    DateTime?
+  receiverName  String?
+  proofUrl      String?
+  status        DeliveryStatus @default(DRAFT)
+  po            PurchaseOrder? @relation(fields: [poId], references: [id], onDelete: SetNull)
+  supplier      Supplier?      @relation(fields: [supplierId], references: [id], onDelete: SetNull)
+  customer      Customer?      @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  branch        Branch?        @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  fromWarehouse Warehouse      @relation("DeliveryFrom", fields: [fromWarehouseId], references: [id], onDelete: Restrict)
+  toWarehouse   Warehouse      @relation("DeliveryTo", fields: [toWarehouseId], references: [id], onDelete: Restrict)
+  items         DeliveryItem[]
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+}
+
+model DeliveryItem {
+  id        Int      @id @default(autoincrement())
+  deliveryId Int
+  sparePartId Int
+  quantity  Int
+  delivery  Delivery @relation(fields: [deliveryId], references: [id], onDelete: Cascade)
+  sparePart SparePart @relation(fields: [sparePartId], references: [id], onDelete: Restrict)
+}
+
+model Invoice {
+  id            Int          @id @default(autoincrement())
+  invoiceNo     String       @unique
+  invoiceDate   DateTime     @default(now())
+  type          InvoiceType
+  poId          Int?
+  supplierId    Int?
+  customerId    Int?
+  branchId      Int?
+  subtotal      Int          @default(0)
+  tax           Int          @default(0)
+  shippingCost  Int          @default(0)
+  discount      Int          @default(0)
+  grandTotal    Int          @default(0)
+  dueDate       DateTime?
+  status        InvoiceStatus @default(DRAFT)
+  financingStatus FinancingStatus?
+  attachmentUrl String?
+  notes         String?
+  po            PurchaseOrder? @relation(fields: [poId], references: [id], onDelete: SetNull)
+  supplier      Supplier?      @relation(fields: [supplierId], references: [id], onDelete: SetNull)
+  customer      Customer?      @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  branch        Branch?        @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  items         InvoiceItem[]
+  payments      Payment[]
+  financing     FinancingRequest?
+  createdAt     DateTime       @default(now())
+  updatedAt     DateTime       @updatedAt
+}
+
+model InvoiceItem {
+  id         Int      @id @default(autoincrement())
+  invoiceId  Int
+  sparePartId Int?
+  description String
+  quantity   Int      @default(1)
+  unitPrice  Int      @default(0)
+  totalPrice Int      @default(0)
+  invoice    Invoice  @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  sparePart  SparePart? @relation(fields: [sparePartId], references: [id], onDelete: SetNull)
+}
+
+model Payment {
+  id            Int          @id @default(autoincrement())
+  paymentNo     String       @unique
+  paymentDate   DateTime     @default(now())
+  type          PaymentType
+  invoiceId     Int?
+  payerName     String?
+  payeeName     String?
+  bankTarget    String?
+  invoiceAmount Int          @default(0)
+  paidAmount    Int          @default(0)
+  remainingAmount Int        @default(0)
+  method        String?
+  proofUrl      String?
+  status        PaymentStatus @default(PENDING)
+  notes         String?
+  invoice       Invoice?      @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+}
+
+model FinancingRequest {
+  id              Int            @id @default(autoincrement())
+  financingNo     String         @unique
+  requestedAt     DateTime       @default(now())
+  customerId      Int
+  supplierId      Int?
+  poId            Int?
+  invoiceId       Int?           @unique
+  invoiceAmount   Int            @default(0)
+  requestedAmount Int            @default(0)
+  tenorDays       Int            @default(0)
+  repaymentDueAt  DateTime?
+  bankMargin      Int            @default(0)
+  status          FinancingStatus @default(DRAFT)
+  poAttachmentUrl String?
+  invoiceAttachmentUrl String?
+  deliveryAttachmentUrl String?
+  analystNotes    String?
+  customer        Customer       @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  supplier        Supplier?      @relation(fields: [supplierId], references: [id], onDelete: SetNull)
+  po              PurchaseOrder? @relation(fields: [poId], references: [id], onDelete: SetNull)
+  invoice         Invoice?       @relation(fields: [invoiceId], references: [id], onDelete: SetNull)
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+}
+
+model AuditLog {
+  id        Int      @id @default(autoincrement())
+  at        DateTime @default(now())
+  userId    Int?
+  roleName  String?
+  module    String
+  activity  String
+  beforeJson Json?
+  afterJson  Json?
+  ipAddress String?
+  userAgent String?
+  notes     String?
+  user      User?    @relation(fields: [userId], references: [id], onDelete: SetNull)
+}
+
+model SystemSetting {
+  key       String   @id
+  valueJson Json
+  updatedAt DateTime @updatedAt
+}
