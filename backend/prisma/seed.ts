@@ -9,6 +9,7 @@ const roleNames = [
   "MANAGEMENT_ISS",
   "ADMIN_CUSTOMER_PUSAT",
   "ADMIN_CABANG",
+  "ADMIN_GUDANG",
   "TEKNISI",
   "SUPPLIER",
   "BANK",

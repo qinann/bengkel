@@ -6,6 +6,10 @@ export type User = {
   username: string;
   fullName: string;
   role: string;
+  branch: { id: number; name: string } | null;
+  warehouseId?: number | null;
+  warehouse?: { id: number; name: string } | null;
+  customer: { id: number; companyName: string } | null;
 };
 
 export function useAuth() {

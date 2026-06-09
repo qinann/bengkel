@@ -16,9 +16,11 @@ export const API_BASE = (import.meta.env.VITE_API_URL as string | undefined) ?? 
 
 export class ApiError extends Error {
   status: number;
-  constructor(status: number, message: string) {
+  body: any;
+  constructor(status: number, message: string, body?: any) {
     super(message);
     this.status = status;
+    this.body = body ?? null;
   }
 }
 
@@ -45,7 +47,7 @@ export async function apiFetch<T>(path: string, options: RequestInit = {}): Prom
       typeof body?.error === "string"
         ? body.error
         : `Request gagal (${response.status})`;
-    throw new ApiError(response.status, message);
+    throw new ApiError(response.status, message, body);
   }
   const json = await parseJsonSafe(response);
   return json as T;

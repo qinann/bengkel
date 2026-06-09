@@ -6,8 +6,16 @@ import { z } from "zod";
 import { prisma } from "./prisma.js";
 import { signAccessToken, verifyPassword } from "./auth.js";
 import { requireAuth, type AuthenticatedRequest } from "./middleware.js";
-import purchaseOrdersRouter from "./purchase-orders.js"; // Import router PO
-import purchaseRequestsRouter from "./purchase-requests.js"; // Import router PR
+import purchaseOrdersRouter from "./purchase-orders.js";
+import purchaseRequestsRouter from "./purchase-requests.js";
+import invoicesRouter from "./invoices.js";
+import sparePartCategoriesRouter from "./spare-part-categories.js";
+import branchesRouter from "./branches.js";
+import warehousesRouter from "./warehouses.js";
+import usersRouter from "./users.js";
+import vehiclesRouter from "./vehicles.js";
+import workOrdersRouter from "./work-orders.js";
+import notificationsRouter from "./notifications.js";
 
 const app = express();
 app.use(express.json({ limit: "2mb" }));
@@ -56,16 +64,28 @@ app.post("/auth/login", async (req, res) => {
 app.get("/auth/me", requireAuth, async (req: AuthenticatedRequest, res) => {
   const user = await prisma.user.findUnique({
     where: { id: req.auth!.userId },
-    include: { role: true, branch: true, customer: true, supplier: true, bank: true },
+    include: {
+      role: true,
+      branch: true,
+      warehouse: { select: { id: true, name: true, branch: { select: { id: true, name: true } } } },
+      customer: true,
+      supplier: true,
+      bank: true,
+    },
   });
   if (!user) return res.status(404).json({ error: "NOT_FOUND" });
+  const wh = user.warehouse as any;
+  const effectiveBranch = user.branch
+    ?? (wh?.branch ? { id: wh.branch.id, name: wh.branch.name } : null);
   return res.json({
     id: user.id,
     username: user.username,
     fullName: user.fullName,
     role: user.role.name,
     status: user.status,
-    branch: user.branch ? { id: user.branch.id, name: user.branch.name } : null,
+    branch: effectiveBranch,
+    warehouseId: user.warehouseId ?? null,
+    warehouse: user.warehouse ? { id: user.warehouse.id, name: user.warehouse.name } : null,
     customer: user.customer ? { id: user.customer.id, companyName: user.customer.companyName } : null,
     supplier: user.supplier ? { id: user.supplier.id, supplierName: user.supplier.supplierName } : null,
     bank: user.bank ? { id: user.bank.id, name: user.bank.name } : null,
@@ -83,23 +103,79 @@ app.get("/spare-parts", requireAuth, async (req, res) => {
   const q = parsed.data.q?.trim();
   const category = parsed.data.category?.trim();
 
+  // Scope stok berdasarkan role:
+  // ISS          → semua warehouse (null = no filter)
+  // CP           → warehouse milik customer (langsung + via cabang)
+  // ADMIN_CABANG / TEKNISI → warehouse milik cabang mereka
+  // ADMIN_GUDANG → warehouse mereka sendiri
+  const authReq = req as AuthenticatedRequest;
+  const role = authReq.auth?.roleName ?? "";
+  let warehouseFilter: number[] | null = null; // null = global
+
+  if (["SUPER_ADMIN_ISS", "ADMIN_OPERASIONAL_ISS"].includes(role)) {
+    warehouseFilter = null;
+  } else if (role === "ADMIN_CUSTOMER_PUSAT") {
+    const user = await prisma.user.findUnique({
+      where: { id: authReq.auth!.userId },
+      select: { customerId: true },
+    });
+    if (user?.customerId) {
+      const directWhs = await prisma.warehouse.findMany({
+        where: { customerId: user.customerId },
+        select: { id: true },
+      });
+      const branches = await prisma.branch.findMany({
+        where: { customerId: user.customerId },
+        select: { id: true },
+      });
+      const branchWhs = branches.length
+        ? await prisma.warehouse.findMany({
+            where: { branchId: { in: branches.map((b) => b.id) } },
+            select: { id: true },
+          })
+        : [];
+      warehouseFilter = [...directWhs, ...branchWhs].map((w) => w.id);
+    } else {
+      warehouseFilter = [];
+    }
+  } else if (role === "ADMIN_CABANG" || role === "TEKNISI") {
+    const user = await prisma.user.findUnique({
+      where: { id: authReq.auth!.userId },
+      select: { branchId: true },
+    });
+    if (user?.branchId) {
+      const whs = await prisma.warehouse.findMany({
+        where: { branchId: user.branchId },
+        select: { id: true },
+      });
+      warehouseFilter = whs.map((w) => w.id);
+    } else {
+      warehouseFilter = [];
+    }
+  } else if (role === "ADMIN_GUDANG") {
+    const user = await prisma.user.findUnique({
+      where: { id: authReq.auth!.userId },
+      select: { warehouseId: true },
+    });
+    warehouseFilter = user?.warehouseId ? [user.warehouseId] : [];
+  } else {
+    warehouseFilter = [];
+  }
+
   const parts = await prisma.sparePart.findMany({
     where: {
       AND: [
-        q
-          ? {
-              OR: [
-                { name: { contains: q } },
-                { partCode: { contains: q } },
-                { brand: { contains: q } },
-              ],
-            }
-          : {},
+        q ? { OR: [{ name: { contains: q } }, { partCode: { contains: q } }, { brand: { contains: q } }] } : {},
         category ? { category: { name: category } } : {},
       ],
     },
-    include: { category: true, supplier: true, stocks: true },
-    orderBy: { updatedAt: "desc" },
+    include: {
+      category: true,
+      supplier: true,
+      // Untuk ADMIN_CUSTOMER_PUSAT, hitung stok hanya dari gudang mereka
+      stocks: warehouseFilter !== null ? { where: { warehouseId: { in: warehouseFilter } } } : true,
+    },
+    orderBy: { name: "asc" },
   });
 
   return res.json(
@@ -134,6 +210,7 @@ app.post("/spare-parts", requireAuth, async (req, res) => {
     description: z.string().optional(),
     unit: z.string().optional(),
     compatible_for: z.string().optional(),
+    initial_stock: z.number().int().nonnegative().optional(),
   });
   const parsed = bodySchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "BAD_REQUEST" });
@@ -162,6 +239,7 @@ app.post("/spare-parts", requireAuth, async (req, res) => {
     include: { category: true, supplier: true },
   });
 
+  // Stok dimulai dari 0 — ditambah melalui alur stock-in / purchase order
   return res.status(201).json({
     id: created.id,
     part_code: created.partCode,
@@ -170,6 +248,7 @@ app.post("/spare-parts", requireAuth, async (req, res) => {
     brand: created.brand ?? "",
     price: created.sellPrice,
     purchase_price: created.purchasePrice,
+    stock_quantity: 0,
     minimum_stock: created.minStock,
     maximum_stock: created.maxStock,
     status: created.status,
@@ -223,6 +302,7 @@ app.put("/spare-parts/:id", requireAuth, async (req, res) => {
     unit: z.string().optional(),
     compatible_for: z.string().optional(),
     status: z.enum(["TERSEDIA", "RENDAH", "HABIS", "DISCONTINUED"]).optional(),
+    stock_quantity: z.number().int().nonnegative().optional(),
   });
   const parsed = bodySchema.safeParse(req.body);
   if (!parsed.success) return res.status(400).json({ error: "BAD_REQUEST" });
@@ -257,8 +337,45 @@ app.put("/spare-parts/:id", requireAuth, async (req, res) => {
       compatibleFor: parsed.data.compatible_for,
       status: parsed.data.status,
     },
-    include: { category: true, supplier: true },
+    include: { category: true, supplier: true, stocks: true },
   });
+
+  if (parsed.data.stock_quantity !== undefined) {
+    const authReq = req as AuthenticatedRequest;
+    const roleName = authReq.auth?.roleName ?? "";
+    const userId = authReq.auth!.userId;
+    let warehouseId: number | null = null;
+
+    if (["SUPER_ADMIN_ISS", "ADMIN_OPERASIONAL_ISS"].includes(roleName)) {
+      const wh = await prisma.warehouse.findFirst({ orderBy: { id: "asc" } });
+      warehouseId = wh?.id ?? null;
+    } else if (["ADMIN_CABANG", "TEKNISI"].includes(roleName)) {
+      const user = await prisma.user.findUnique({ where: { id: userId }, select: { branchId: true } });
+      if (user?.branchId) {
+        const wh = await prisma.warehouse.findFirst({ where: { branchId: user.branchId } });
+        warehouseId = wh?.id ?? null;
+      }
+    } else if (roleName === "ADMIN_GUDANG") {
+      const user = await prisma.user.findUnique({ where: { id: userId }, select: { warehouseId: true } });
+      warehouseId = user?.warehouseId ?? null;
+    } else if (roleName === "ADMIN_CUSTOMER_PUSAT") {
+      const user = await prisma.user.findUnique({ where: { id: userId }, select: { customerId: true } });
+      if (user?.customerId) {
+        const wh = await prisma.warehouse.findFirst({ where: { customerId: user.customerId } });
+        warehouseId = wh?.id ?? null;
+      }
+    }
+
+    if (warehouseId) {
+      await prisma.inventoryStock.upsert({
+        where: { warehouseId_sparePartId: { warehouseId, sparePartId: id } },
+        update: { quantity: parsed.data.stock_quantity },
+        create: { warehouseId, sparePartId: id, quantity: parsed.data.stock_quantity },
+      });
+    }
+  }
+
+  const stockQty = parsed.data.stock_quantity ?? updated.stocks.reduce((acc, s) => acc + s.quantity, 0);
 
   return res.json({
     id: updated.id,
@@ -268,11 +385,60 @@ app.put("/spare-parts/:id", requireAuth, async (req, res) => {
     brand: updated.brand ?? "",
     price: updated.sellPrice,
     purchase_price: updated.purchasePrice,
+    stock_quantity: stockQty,
     minimum_stock: updated.minStock,
     maximum_stock: updated.maxStock,
     status: updated.status,
     supplier: updated.supplier ? { id: updated.supplier.id, name: updated.supplier.supplierName } : null,
   });
+});
+
+// PUT /spare-parts/:id/stock — update stok per gudang (bisa diakses semua role yang bisa lihat suku cadang)
+app.put("/spare-parts/:id/stock", requireAuth, async (req, res) => {
+  const id = Number(req.params.id);
+  if (!Number.isFinite(id)) return res.status(400).json({ error: "BAD_REQUEST" });
+
+  const bodySchema = z.object({
+    warehouseId: z.number().int().positive(),
+    quantity: z.number().int().nonnegative(),
+  });
+  const parsed = bodySchema.safeParse(req.body);
+  if (!parsed.success) return res.status(400).json({ error: "BAD_REQUEST", details: parsed.error.flatten() });
+
+  const authReq = req as AuthenticatedRequest;
+  const roleName = authReq.auth?.roleName;
+  const userId = authReq.auth?.userId!;
+
+  // Role selain super admin / operasional: validasi akses ke warehouse
+  if (!["SUPER_ADMIN_ISS", "ADMIN_OPERASIONAL_ISS"].includes(roleName ?? "")) {
+    const user = await prisma.user.findUnique({ where: { id: userId }, select: { customerId: true, branchId: true, warehouseId: true } });
+    const warehouse = await prisma.warehouse.findUnique({ where: { id: parsed.data.warehouseId }, select: { customerId: true, branchId: true } });
+    if (!warehouse) return res.status(403).json({ error: "FORBIDDEN" });
+
+    if (["ADMIN_CABANG", "TEKNISI"].includes(roleName ?? "")) {
+      // Hanya boleh update warehouse branch sendiri
+      if (!user?.branchId || warehouse.branchId !== user.branchId) return res.status(403).json({ error: "FORBIDDEN" });
+    } else if (roleName === "ADMIN_GUDANG") {
+      // Hanya boleh update warehouse sendiri
+      if (parsed.data.warehouseId !== user?.warehouseId) return res.status(403).json({ error: "FORBIDDEN" });
+    } else if (roleName === "ADMIN_CUSTOMER_PUSAT") {
+      // Boleh update semua warehouse milik customer mereka
+      if (!user?.customerId || warehouse.customerId !== user.customerId) return res.status(403).json({ error: "FORBIDDEN" });
+    } else {
+      return res.status(403).json({ error: "FORBIDDEN" });
+    }
+  }
+
+  const part = await prisma.sparePart.findUnique({ where: { id } });
+  if (!part) return res.status(404).json({ error: "NOT_FOUND" });
+
+  await prisma.inventoryStock.upsert({
+    where: { warehouseId_sparePartId: { warehouseId: parsed.data.warehouseId, sparePartId: id } },
+    update: { quantity: parsed.data.quantity },
+    create: { warehouseId: parsed.data.warehouseId, sparePartId: id, quantity: parsed.data.quantity },
+  });
+
+  return res.json({ ok: true });
 });
 
 app.delete("/spare-parts/:id", requireAuth, async (req, res) => {
@@ -300,16 +466,17 @@ app.get("/suppliers", requireAuth, async (_req, res) => {
   return res.json(suppliers);
 });
 
-// GET all Branches
-app.get("/branches", requireAuth, async (_req, res) => {
-  const branches = await prisma.branch.findMany({
-    orderBy: { name: "asc" },
-  });
-  return res.json(branches);
-});
+app.use("/branches", branchesRouter);
+app.use("/warehouses", warehousesRouter);
+app.use("/users", usersRouter);
+app.use("/vehicles", vehiclesRouter);
+app.use("/work-orders", workOrdersRouter);
 
-app.use("/purchase-orders", purchaseOrdersRouter); // Gunakan router Purchase Orders
-app.use("/purchase-requests", purchaseRequestsRouter); // Gunakan router Purchase Requests
+app.use("/purchase-orders", purchaseOrdersRouter);
+app.use("/purchase-requests", purchaseRequestsRouter);
+app.use("/invoices", invoicesRouter);
+app.use("/spare-part-categories", sparePartCategoriesRouter);
+app.use("/notifications", notificationsRouter);
 
 const port = Number(process.env.PORT ?? 3001);
 app.listen(port, () => {

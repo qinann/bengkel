@@ -10,11 +10,13 @@ import { motion } from "framer-motion";
 import { apiFetch } from "@/lib/api";
 import { useNavigate } from "react-router-dom";
 import { useToast } from "@/components/ui/use-toast";
+import { useAuth } from "@/hooks/useAuth";
 
 type SparePart = {
   id: number;
   part_code: string;
   name: string;
+  price: number;
   purchase_price: number;
 };
 
@@ -28,37 +30,35 @@ type Warehouse = {
   name: string;
 };
 
-type WorkOrder = {
-  id: number;
-  woNumber: string;
-};
-
 type PrItem = {
   sparePartId: number;
   sparePartName: string;
   partCode: string;
   quantity: number;
+  unitPrice: number;
 };
 
 export default function CreatePurchaseRequestPage() {
   const navigate = useNavigate();
   const { toast } = useToast();
+  const { user } = useAuth();
+  const isAdminCabang = user?.role === "ADMIN_CABANG";
+  const isAdminGudang = user?.role === "ADMIN_GUDANG";
+  const isLockedBranch = isAdminCabang || isAdminGudang;
 
   const [branchId, setBranchId] = useState<string>("");
   const [warehouseId, setWarehouseId] = useState<string>("");
-  const [vehicleId, setVehicleId] = useState<string>("");
-  const [workOrderId, setWorkOrderId] = useState<string>("");
   const [reason, setReason] = useState("");
   const [priority, setPriority] = useState<"URGENT" | "HIGH" | "NORMAL" | "LOW">("NORMAL");
   const [estimatedCost, setEstimatedCost] = useState<number>(0);
 
   const [branches, setBranches] = useState<Branch[]>([]);
   const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
-  const [workOrders, setWorkOrders] = useState<WorkOrder[]>([]);
   const [availableSpareParts, setAvailableSpareParts] = useState<SparePart[]>([]);
 
   const [selectedSparePartId, setSelectedSparePartId] = useState<string>("");
   const [itemQuantity, setItemQuantity] = useState<number>(1);
+  const [itemPrice, setItemPrice] = useState<number>(0);
   const [prItems, setPrItems] = useState<PrItem[]>([]);
 
   const [loadingData, setLoadingData] = useState(true);
@@ -84,25 +84,38 @@ export default function CreatePurchaseRequestPage() {
     fetchData();
   }, []);
 
+  // Auto-fill branch for ADMIN_CABANG and ADMIN_GUDANG
+  useEffect(() => {
+    if (isLockedBranch && user?.branch) {
+      setBranchId(String(user.branch.id));
+    }
+  }, [isLockedBranch, user?.branch?.id]);
+
   useEffect(() => {
     if (branchId) {
       apiFetch<Warehouse[]>(`/warehouses?branchId=${branchId}`)
         .then(setWarehouses)
         .catch(console.error);
-      apiFetch<WorkOrder[]>(`/work-orders?branchId=${branchId}`)
-        .then(setWorkOrders)
-        .catch(console.error);
     } else {
       setWarehouses([]);
-      setWorkOrders([]);
     }
-    setWarehouseId("");
-    setWorkOrderId("");
-  }, [branchId]);
+    setWarehouseId(isAdminGudang && user?.warehouseId ? String(user.warehouseId) : "");
+  }, [branchId, isAdminGudang, user?.warehouseId]);
+
+  // ADMIN_CABANG: auto-select if only 1 warehouse in their branch
+  useEffect(() => {
+    if (isAdminCabang && warehouses.length === 1) {
+      setWarehouseId(String(warehouses[0].id));
+    }
+  }, [isAdminCabang, warehouses]);
 
   const selectedSparePart = useMemo(() => {
     return availableSpareParts.find((sp) => String(sp.id) === selectedSparePartId);
   }, [selectedSparePartId, availableSpareParts]);
+
+  useEffect(() => {
+    setItemPrice(selectedSparePart?.price ?? 0);
+  }, [selectedSparePart?.id]);
 
   const handleAddItem = () => {
     if (!selectedSparePart || itemQuantity <= 0) {
@@ -121,6 +134,7 @@ export default function CreatePurchaseRequestPage() {
       updatedItems[existingItemIndex] = {
         ...updatedItems[existingItemIndex],
         quantity: updatedItems[existingItemIndex].quantity + itemQuantity,
+        unitPrice: itemPrice,
       };
       setPrItems(updatedItems);
     } else {
@@ -131,12 +145,14 @@ export default function CreatePurchaseRequestPage() {
           sparePartName: selectedSparePart.name,
           partCode: selectedSparePart.part_code,
           quantity: itemQuantity,
+          unitPrice: itemPrice,
         },
       ]);
     }
 
     setSelectedSparePartId("");
     setItemQuantity(1);
+    setItemPrice(0);
   };
 
   const handleRemoveItem = (index: number) => {
@@ -144,11 +160,8 @@ export default function CreatePurchaseRequestPage() {
   };
 
   const calculatedEstimatedCost = useMemo(() => {
-    return prItems.reduce((acc, item) => {
-      const sparePart = availableSpareParts.find((sp) => sp.id === item.sparePartId);
-      return acc + (sparePart?.purchase_price || 0) * item.quantity;
-    }, 0);
-  }, [prItems, availableSpareParts]);
+    return prItems.reduce((acc, item) => acc + item.unitPrice * item.quantity, 0);
+  }, [prItems]);
 
   useEffect(() => {
     setEstimatedCost(calculatedEstimatedCost);
@@ -179,11 +192,10 @@ export default function CreatePurchaseRequestPage() {
       const payload = {
         branchId: Number(branchId),
         warehouseId: Number(warehouseId),
-        vehicleId: vehicleId ? Number(vehicleId) : undefined,
-        workOrderId: workOrderId ? Number(workOrderId) : undefined,
         reason: reason.trim() || undefined,
         priority,
         estimatedCost,
+        status,
         items: prItems.map((item) => ({
           sparePartId: item.sparePartId,
           quantity: item.quantity,
@@ -196,7 +208,7 @@ export default function CreatePurchaseRequestPage() {
       });
 
       if (status === "SUBMITTED") {
-        toast({ title: "Sukses", description: "Purchase Request berhasil disubmit." });
+        toast({ title: "Sukses", description: "Purchase Request berhasil diajukan." });
       } else {
         toast({ title: "Sukses", description: "Purchase Request berhasil disimpan sebagai draft." });
       }
@@ -240,34 +252,46 @@ export default function CreatePurchaseRequestPage() {
           <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
             <div>
               <Label htmlFor="branchId">Cabang *</Label>
-              <Select value={branchId} onValueChange={setBranchId}>
-                <SelectTrigger id="branchId">
-                  <SelectValue placeholder="Pilih Cabang" />
-                </SelectTrigger>
-                <SelectContent>
-                  {branches.map((b) => (
-                    <SelectItem key={b.id} value={String(b.id)}>
-                      {b.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              {isLockedBranch ? (
+                <p className="mt-1 text-sm text-foreground px-3 py-2 bg-muted/30 rounded-md border border-border">
+                  {user?.branch?.name ?? "—"}
+                </p>
+              ) : (
+                <Select value={branchId} onValueChange={setBranchId}>
+                  <SelectTrigger id="branchId">
+                    <SelectValue placeholder="Pilih Cabang" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {branches.map((b) => (
+                      <SelectItem key={b.id} value={String(b.id)}>
+                        {b.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )}
             </div>
 
             <div>
               <Label htmlFor="warehouseId">Gudang *</Label>
-              <Select value={warehouseId} onValueChange={setWarehouseId} disabled={!branchId}>
-                <SelectTrigger id="warehouseId">
-                  <SelectValue placeholder="Pilih Gudang" />
-                </SelectTrigger>
-                <SelectContent>
-                  {warehouses.map((w) => (
-                    <SelectItem key={w.id} value={String(w.id)}>
-                      {w.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
+              {isAdminGudang ? (
+                <p className="mt-1 text-sm text-foreground px-3 py-2 bg-muted/30 rounded-md border border-border">
+                  {user?.warehouse?.name ?? "—"}
+                </p>
+              ) : (
+                <Select value={warehouseId} onValueChange={setWarehouseId} disabled={!branchId}>
+                  <SelectTrigger id="warehouseId">
+                    <SelectValue placeholder="Pilih Gudang" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {warehouses.map((w) => (
+                      <SelectItem key={w.id} value={String(w.id)}>
+                        {w.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )}
             </div>
 
             <div>
@@ -287,40 +311,11 @@ export default function CreatePurchaseRequestPage() {
 
             <div>
               <Label htmlFor="estimatedCost">Estimasi Biaya (Rp)</Label>
-              <Input
-                id="estimatedCost"
-                type="number"
-                value={estimatedCost}
-                onChange={(e) => setEstimatedCost(Number(e.target.value))}
-              />
+              <p className="mt-1 text-sm text-foreground px-3 py-2 bg-muted/30 rounded-md border border-border font-mono">
+                Rp {estimatedCost.toLocaleString("id-ID")}
+              </p>
             </div>
 
-            <div>
-              <Label htmlFor="workOrderId">Work Order (Opsional)</Label>
-              <Select value={workOrderId} onValueChange={setWorkOrderId} disabled={!branchId}>
-                <SelectTrigger id="workOrderId">
-                  <SelectValue placeholder="Pilih Work Order" />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="none">Tidak Ada</SelectItem>
-                  {workOrders.map((wo) => (
-                    <SelectItem key={wo.id} value={String(wo.id)}>
-                      {wo.woNumber}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div>
-              <Label htmlFor="vehicleId">Kendaraan (Opsional)</Label>
-              <Input
-                id="vehicleId"
-                placeholder="Masukkan ID kendaraan jika ada"
-                value={vehicleId}
-                onChange={(e) => setVehicleId(e.target.value)}
-              />
-            </div>
           </div>
 
           <div>
@@ -354,7 +349,7 @@ export default function CreatePurchaseRequestPage() {
               </Select>
             </div>
 
-            <div className="w-full md:w-32">
+            <div className="w-full md:w-28">
               <Label htmlFor="quantity">Kuantitas</Label>
               <Input
                 id="quantity"
@@ -365,6 +360,13 @@ export default function CreatePurchaseRequestPage() {
               />
             </div>
 
+            <div className="w-full md:w-36">
+              <Label>Harga Satuan (Rp)</Label>
+              <p className="mt-1 text-sm text-foreground px-3 py-2 bg-muted/30 rounded-md border border-border font-mono">
+                {itemPrice.toLocaleString("id-ID")}
+              </p>
+            </div>
+
             <Button onClick={handleAddItem} disabled={!selectedSparePartId}>
               <Plus className="w-4 h-4 mr-2" />
               Tambah
@@ -372,35 +374,51 @@ export default function CreatePurchaseRequestPage() {
           </div>
 
           {prItems.length > 0 ? (
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Kode Part</TableHead>
-                  <TableHead>Nama Suku Cadang</TableHead>
-                  <TableHead>Kuantitas</TableHead>
-                  <TableHead className="text-right">Aksi</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {prItems.map((item, index) => (
-                  <TableRow key={item.sparePartId}>
-                    <TableCell className="font-mono">{item.partCode}</TableCell>
-                    <TableCell>{item.sparePartName}</TableCell>
-                    <TableCell>{item.quantity}</TableCell>
-                    <TableCell className="text-right">
-                      <Button
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => handleRemoveItem(index)}
-                        className="text-destructive hover:text-destructive"
-                      >
-                        <Trash2 className="w-4 h-4" />
-                      </Button>
-                    </TableCell>
+            <>
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Kode Part</TableHead>
+                    <TableHead>Nama Suku Cadang</TableHead>
+                    <TableHead className="text-center">Qty</TableHead>
+                    <TableHead className="text-right">Harga Satuan (Rp)</TableHead>
+                    <TableHead className="text-right">Subtotal (Rp)</TableHead>
+                    <TableHead className="text-right">Aksi</TableHead>
                   </TableRow>
-                ))}
-              </TableBody>
-            </Table>
+                </TableHeader>
+                <TableBody>
+                  {prItems.map((item, index) => (
+                    <TableRow key={item.sparePartId}>
+                      <TableCell className="font-mono text-xs">{item.partCode}</TableCell>
+                      <TableCell>{item.sparePartName}</TableCell>
+                      <TableCell className="text-center">{item.quantity}</TableCell>
+                      <TableCell className="text-right font-mono text-xs">
+                        {item.unitPrice.toLocaleString("id-ID")}
+                      </TableCell>
+                      <TableCell className="text-right font-mono text-xs">
+                        {(item.unitPrice * item.quantity).toLocaleString("id-ID")}
+                      </TableCell>
+                      <TableCell className="text-right">
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => handleRemoveItem(index)}
+                          className="text-destructive hover:text-destructive"
+                        >
+                          <Trash2 className="w-4 h-4" />
+                        </Button>
+                      </TableCell>
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+              <div className="flex justify-end border-t border-border pt-3">
+                <span className="text-sm text-muted-foreground mr-4">Total Estimasi:</span>
+                <span className="font-mono font-semibold text-foreground">
+                  Rp {calculatedEstimatedCost.toLocaleString("id-ID")}
+                </span>
+              </div>
+            </>
           ) : (
             <div className="text-center py-8 text-muted-foreground">
               Belum ada item ditambahkan.
@@ -412,23 +430,13 @@ export default function CreatePurchaseRequestPage() {
           <Button variant="outline" onClick={() => navigate("/admin/purchase-requests")}>
             Batal
           </Button>
-          <div className="flex gap-2">
-            <Button
-              variant="outline"
-              onClick={() => handleSubmit("DRAFT")}
-              disabled={submitting}
-            >
-              {submitting ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : null}
-              Simpan Draft
-            </Button>
-            <Button
-              onClick={() => handleSubmit("SUBMITTED")}
-              disabled={submitting || prItems.length === 0}
-            >
-              {submitting ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : null}
-              Submit PR
-            </Button>
-          </div>
+          <Button
+            onClick={() => handleSubmit("SUBMITTED")}
+            disabled={submitting || prItems.length === 0}
+          >
+            {submitting ? <Loader2 className="w-4 h-4 mr-2 animate-spin" /> : null}
+            Ajukan Purchase Request
+          </Button>
         </div>
       </motion.div>
     </div>

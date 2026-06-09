@@ -84,6 +84,7 @@ enum WorkOrderStatus {
 enum PRStatus {
   DRAFT
   SUBMITTED
+  CABANG_APPROVED
   APPROVED
   REJECTED
   CONVERTED_TO_PO
@@ -103,6 +104,7 @@ enum POStatus {
   CONFIRMED
   PARTIALLY_DELIVERED
   DELIVERED
+  RECEIVED
   INVOICED
   PAID
   CANCELLED
@@ -293,6 +295,7 @@ model User {
   roleId       Int
   customerId   Int?
   branchId     Int?
+  warehouseId  Int?
   supplierId   Int?
   bankId       Int?
   status       UserStatus @default(ACTIVE)
@@ -300,11 +303,12 @@ model User {
   createdAt    DateTime   @default(now())
   lastLoginAt  DateTime?
 
-  role     Role     @relation(fields: [roleId], references: [id], onDelete: Restrict)
-  customer Customer? @relation(fields: [customerId], references: [id], onDelete: SetNull)
-  branch   Branch?   @relation(fields: [branchId], references: [id], onDelete: SetNull)
-  supplier Supplier? @relation(fields: [supplierId], references: [id], onDelete: SetNull)
-  bank     Bank?     @relation(fields: [bankId], references: [id], onDelete: SetNull)
+  role      Role       @relation(fields: [roleId], references: [id], onDelete: Restrict)
+  customer  Customer?  @relation(fields: [customerId], references: [id], onDelete: SetNull)
+  branch    Branch?    @relation(fields: [branchId], references: [id], onDelete: SetNull)
+  warehouse Warehouse? @relation(fields: [warehouseId], references: [id], onDelete: SetNull)
+  supplier  Supplier?  @relation(fields: [supplierId], references: [id], onDelete: SetNull)
+  bank      Bank?      @relation(fields: [bankId], references: [id], onDelete: SetNull)
 
   receivedStockIns StockIn[]  @relation("StockInReceiver")
   stockOuts        StockOut[] @relation("StockOutOfficer")
@@ -330,6 +334,7 @@ model Warehouse {
   customer    Customer?      @relation(fields: [customerId], references: [id], onDelete: SetNull)
   branch      Branch?        @relation(fields: [branchId], references: [id], onDelete: SetNull)
   supplier    Supplier?      @relation(fields: [supplierId], references: [id], onDelete: SetNull)
+  users       User[]
   stocks      InventoryStock[]
   stockIns    StockIn[]
   stockOuts   StockOut[]
@@ -509,8 +514,9 @@ model WorkOrder {
   createdAt     DateTime        @default(now())
   branchId      Int
   vehicleId     Int
-  vehicleKm     Int             @default(0)
-  jobType       WorkOrderJobType
+  vehicleKm       Int             @default(0)
+  vehicleKmBefore Int             @default(0)
+  jobType         WorkOrderJobType
   complaint     String?
   priority      WorkOrderPriority @default(NORMAL)
   technicianId  Int?
@@ -530,13 +536,15 @@ model WorkOrder {
 }
 
 model WorkOrderSparePart {
-  id          Int      @id @default(autoincrement())
-  workOrderId Int
-  sparePartId Int
-  quantity    Int
-  notes       String?
-  workOrder   WorkOrder @relation(fields: [workOrderId], references: [id], onDelete: Cascade)
-  sparePart   SparePart @relation(fields: [sparePartId], references: [id], onDelete: Restrict)
+  id                   Int      @id @default(autoincrement())
+  workOrderId          Int
+  sparePartId          Int
+  quantity             Int
+  notes                String?
+  scheduleIntervalDays Int?
+  scheduleIntervalKm   Int?
+  workOrder            WorkOrder @relation(fields: [workOrderId], references: [id], onDelete: Cascade)
+  sparePart            SparePart @relation(fields: [sparePartId], references: [id], onDelete: Restrict)
 
   @@unique([workOrderId, sparePartId])
 }
@@ -674,8 +682,8 @@ model Invoice {
   dueDate       DateTime?
   status        InvoiceStatus @default(DRAFT)
   financingStatus FinancingStatus?
-  attachmentUrl String?
-  notes         String?
+  attachmentUrl String?  @db.LongText
+  notes         String?  @db.Text
   po            PurchaseOrder? @relation(fields: [poId], references: [id], onDelete: SetNull)
   supplier      Supplier?      @relation(fields: [supplierId], references: [id], onDelete: SetNull)
   customer      Customer?      @relation(fields: [customerId], references: [id], onDelete: SetNull)

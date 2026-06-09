@@ -23,7 +23,7 @@ export const StockBadge = ({ quantity, minimum, className }: StockBadgeProps) =>
       )}
     >
       <span className="shrink-0 w-1.5 h-1.5 rounded-full bg-current animate-status-pulse" />
-      {isOut ? "HABIS" : isLow ? `${quantity} RENDAH` : `${quantity} TERSEDIA`}
+      {isOut ? "0 HABIS" : isLow ? `${quantity} RENDAH` : `${quantity} TERSEDIA`}
     </div>
   );
 };

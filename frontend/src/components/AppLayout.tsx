@@ -17,11 +17,14 @@ import {
   LogOut,
   User as UserIcon,
   ChevronDown,
-  ShoppingCart, // Menambahkan ikon untuk Purchase Order
-  FileText, // Menambahkan ikon untuk Purchase Request
+  ShoppingCart,
+  FileText,
+  Tags,
+  Receipt,
 } from "lucide-react";
 import { NavLink } from "@/components/NavLink";
 import { cn } from "@/lib/utils";
+import { useNotifications } from "@/hooks/useNotifications";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { motion, AnimatePresence } from "framer-motion";
@@ -52,6 +55,7 @@ const roleLabels: Record<string, string> = {
   MANAGEMENT_ISS: "Management",
   ADMIN_CUSTOMER_PUSAT: "Admin Customer",
   ADMIN_CABANG: "Admin Cabang",
+  ADMIN_GUDANG: "Admin Gudang",
   TEKNISI: "Teknisi",
   SUPPLIER: "Supplier",
   BANK: "Bank",
@@ -64,42 +68,52 @@ const navConfig = [
     title: "Suku Cadang",
     url: "/admin/spare-parts",
     icon: Package,
-    roles: ["SUPER_ADMIN_ISS", "ADMIN_OPERASIONAL_ISS", "ADMIN_CABANG", "ADMIN_CUSTOMER_PUSAT", "SUPPLIER"],
+    roles: ["SUPER_ADMIN_ISS", "ADMIN_OPERASIONAL_ISS", "ADMIN_CABANG", "ADMIN_CUSTOMER_PUSAT", "ADMIN_GUDANG", "SUPPLIER"],
   },
-  { title: "Purchase Orders", // Item navigasi baru
+  {
+    title: "Kategori Suku Cadang",
+    url: "/admin/spare-part-categories",
+    icon: Tags,
+    roles: ["SUPER_ADMIN_ISS", "ADMIN_OPERASIONAL_ISS"],
+  },
+  {
+    title: "Purchase Orders",
     url: "/admin/purchase-orders",
-    icon: ShoppingCart, // Menggunakan ikon ShoppingCart
+    icon: ShoppingCart,
+    notifKey: "purchaseOrders" as const,
     roles: ["SUPER_ADMIN_ISS", "ADMIN_OPERASIONAL_ISS", "ADMIN_CABANG", "ADMIN_CUSTOMER_PUSAT", "SUPPLIER", "FINANCE_ISS", "MANAGEMENT_ISS"],
   },
   {
     title: "Purchase Requests",
     url: "/admin/purchase-requests",
     icon: FileText,
-    roles: ["SUPER_ADMIN_ISS", "ADMIN_OPERASIONAL_ISS", "ADMIN_CABANG", "ADMIN_CUSTOMER_PUSAT", "SUPPLIER", "FINANCE_ISS", "MANAGEMENT_ISS"],
+    notifKey: "purchaseRequests" as const,
+    roles: ["SUPER_ADMIN_ISS", "ADMIN_OPERASIONAL_ISS", "ADMIN_CABANG", "ADMIN_CUSTOMER_PUSAT", "FINANCE_ISS", "MANAGEMENT_ISS", "ADMIN_GUDANG"],
+  },
+  {
+    title: "Invoice",
+    url: "/admin/invoices",
+    icon: Receipt,
+    notifKey: "invoices" as const,
+    roles: ["SUPER_ADMIN_ISS", "ADMIN_OPERASIONAL_ISS", "FINANCE_ISS", "MANAGEMENT_ISS", "ADMIN_CUSTOMER_PUSAT", "ADMIN_CABANG", "ADMIN_GUDANG"],
   },
   {
     title: "Kendaraan",
     url: "/admin/vehicles",
     icon: Truck,
-    roles: ["SUPER_ADMIN_ISS", "ADMIN_OPERASIONAL_ISS", "ADMIN_CABANG", "TEKNISI"],
+    roles: ["SUPER_ADMIN_ISS", "ADMIN_OPERASIONAL_ISS", "ADMIN_CABANG", "ADMIN_CUSTOMER_PUSAT", "ADMIN_GUDANG", "TEKNISI"],
   },
   {
     title: "Perawatan",
     url: "/admin/maintenance",
     icon: Wrench,
-    roles: ["SUPER_ADMIN_ISS", "ADMIN_OPERASIONAL_ISS", "ADMIN_CABANG", "TEKNISI"],
+    roles: ["SUPER_ADMIN_ISS", "ADMIN_OPERASIONAL_ISS", "ADMIN_CABANG", "ADMIN_CUSTOMER_PUSAT", "ADMIN_GUDANG", "TEKNISI"],
   },
   {
     title: "Jadwal",
     url: "/admin/schedule",
     icon: Calendar,
-    roles: ["SUPER_ADMIN_ISS", "ADMIN_OPERASIONAL_ISS", "ADMIN_CABANG", "TEKNISI"],
-  },
-  {
-    title: "Gudang",
-    url: "/admin/warehouses",
-    icon: Warehouse,
-    roles: ["SUPER_ADMIN_ISS", "ADMIN_OPERASIONAL_ISS", "ADMIN_CABANG", "ADMIN_CUSTOMER_PUSAT"],
+    roles: ["SUPER_ADMIN_ISS", "ADMIN_OPERASIONAL_ISS", "ADMIN_CABANG", "ADMIN_CUSTOMER_PUSAT", "ADMIN_GUDANG", "TEKNISI"],
   },
   {
     title: "Cabang",
@@ -108,19 +122,26 @@ const navConfig = [
     roles: ["SUPER_ADMIN_ISS", "ADMIN_OPERASIONAL_ISS", "ADMIN_CABANG", "ADMIN_CUSTOMER_PUSAT", "MANAGEMENT_ISS"],
   },
   {
+    title: "Gudang",
+    url: "/admin/warehouses",
+    icon: Warehouse,
+    roles: ["SUPER_ADMIN_ISS", "ADMIN_OPERASIONAL_ISS", "ADMIN_CABANG", "ADMIN_CUSTOMER_PUSAT"],
+  },
+  { title: "Pengguna", url: "/admin/users", icon: Users, roles: ["SUPER_ADMIN_ISS", "MANAGEMENT_ISS", "ADMIN_CUSTOMER_PUSAT", "ADMIN_CABANG"] },
+  {
     title: "Laporan",
     url: "/admin/reports",
     icon: FileBarChart,
-    roles: ["SUPER_ADMIN_ISS", "ADMIN_OPERASIONAL_ISS", "ADMIN_CABANG", "ADMIN_CUSTOMER_PUSAT", "FINANCE_ISS", "MANAGEMENT_ISS", "BANK", "AUDITOR_VIEWER", "SUPPLIER"],
+    roles: ["SUPER_ADMIN_ISS", "ADMIN_OPERASIONAL_ISS", "ADMIN_CABANG", "ADMIN_CUSTOMER_PUSAT", "ADMIN_GUDANG", "FINANCE_ISS", "MANAGEMENT_ISS", "BANK", "AUDITOR_VIEWER", "SUPPLIER"],
   },
-  { title: "Pengguna", url: "/admin/users", icon: Users, roles: ["SUPER_ADMIN_ISS", "MANAGEMENT_ISS"] },
-  { title: "Pengaturan", url: "/admin/settings", icon: Settings, roles: ["SUPER_ADMIN_ISS", "MANAGEMENT_ISS"] },
+  { title: "Pengaturan", url: "/admin/settings", icon: Settings, roles: ["SUPER_ADMIN_ISS", "MANAGEMENT_ISS", "ADMIN_CABANG", "ADMIN_CUSTOMER_PUSAT"] },
 ];
 
 export default function AppLayout({ children }: { children: React.ReactNode }) {
   const [collapsed, setCollapsed] = useState(false);
   const [me, setMe] = useState<Me | null>(null);
   const navigate = useNavigate();
+  const notifCounts = useNotifications();
 
   useEffect(() => {
     let cancelled = false;
@@ -188,32 +209,47 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
 
         {/* Navigation */}
         <nav className="flex-1 py-3 px-2 space-y-0.5 overflow-y-auto">
-          {navItems.map((item) => (
-            <NavLink
-              key={item.url}
-              to={item.url}
-              end={item.url === "/admin/dashboard"}
-              className={cn(
-                "flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm transition-colors",
-                "text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
-              )}
-              activeClassName="bg-sidebar-accent text-primary font-medium"
-            >
-              <item.icon className="w-4 h-4 shrink-0" />
-              <AnimatePresence>
-                {!collapsed && (
-                  <motion.span
-                    initial={{ opacity: 0 }}
-                    animate={{ opacity: 1 }}
-                    exit={{ opacity: 0 }}
-                    className="whitespace-nowrap overflow-hidden"
-                  >
-                    {item.title}
-                  </motion.span>
+          {navItems.map((item) => {
+            const badge = item.notifKey ? notifCounts[item.notifKey] : 0;
+            return (
+              <NavLink
+                key={item.url}
+                to={item.url}
+                end={item.url === "/admin/dashboard"}
+                className={cn(
+                  "flex items-center gap-3 px-3 py-2.5 rounded-lg text-sm transition-colors",
+                  "text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
                 )}
-              </AnimatePresence>
-            </NavLink>
-          ))}
+                activeClassName="bg-sidebar-accent text-primary font-medium"
+              >
+                <div className="relative shrink-0">
+                  <item.icon className="w-4 h-4" />
+                  {badge > 0 && collapsed && (
+                    <span className="absolute -top-1.5 -right-1.5 min-w-[14px] h-[14px] rounded-full bg-destructive text-[9px] font-bold text-white flex items-center justify-center px-0.5 leading-none">
+                      {badge > 99 ? "99+" : badge}
+                    </span>
+                  )}
+                </div>
+                <AnimatePresence>
+                  {!collapsed && (
+                    <motion.span
+                      initial={{ opacity: 0 }}
+                      animate={{ opacity: 1 }}
+                      exit={{ opacity: 0 }}
+                      className="whitespace-nowrap overflow-hidden flex-1 flex items-center justify-between"
+                    >
+                      {item.title}
+                      {badge > 0 && (
+                        <span className="ml-2 min-w-[20px] h-5 rounded-full bg-destructive text-[11px] font-bold text-white flex items-center justify-center px-1.5 leading-none">
+                          {badge > 99 ? "99+" : badge}
+                        </span>
+                      )}
+                    </motion.span>
+                  )}
+                </AnimatePresence>
+              </NavLink>
+            );
+          })}
         </nav>
 
         {/* Collapse toggle */}
@@ -247,7 +283,13 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
           <div className="flex items-center gap-3">
             <Button variant="ghost" size="icon" className="relative text-muted-foreground hover:text-foreground">
               <Bell className="w-4 h-4" />
-              <span className="absolute top-1 right-1 w-2 h-2 rounded-full bg-destructive" />
+              {notifCounts.total > 0 ? (
+                <span className="absolute -top-0.5 -right-0.5 min-w-[18px] h-[18px] rounded-full bg-destructive text-[10px] font-bold text-white flex items-center justify-center px-1 leading-none">
+                  {notifCounts.total > 99 ? "99+" : notifCounts.total}
+                </span>
+              ) : (
+                <span className="absolute top-1 right-1 w-2 h-2 rounded-full bg-destructive" />
+              )}
             </Button>
             <div className="pl-3 border-l border-border">
               <DropdownMenu>

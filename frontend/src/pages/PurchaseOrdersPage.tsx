@@ -4,7 +4,8 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Search, Plus, FileDown } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { Search, Plus } from "lucide-react";
 import { motion } from "framer-motion";
 import { apiFetch } from "@/lib/api";
 import { Link } from "react-router-dom";
@@ -65,10 +66,6 @@ export default function PurchaseOrdersPage() {
     };
   }, [query]);
 
-  const handleDownloadPdf = (poId: number, poNo: string) => {
-    window.open(`${import.meta.env.VITE_API_URL ?? "http://localhost:3001"}/purchase-orders/${poId}/pdf`, "_blank");
-  };
-
   return (
     <div>
       <PageHeader
@@ -100,11 +97,11 @@ export default function PurchaseOrdersPage() {
           <SelectContent>
             <SelectItem value="all">Semua Status</SelectItem>
             <SelectItem value="DRAFT">Draft</SelectItem>
-            <SelectItem value="SUBMITTED">Submitted</SelectItem>
-            <SelectItem value="APPROVED">Approved</SelectItem>
-            <SelectItem value="REJECTED">Rejected</SelectItem>
-            <SelectItem value="COMPLETED">Completed</SelectItem>
-            <SelectItem value="CANCELLED">Cancelled</SelectItem>
+            <SelectItem value="SUBMITTED">Menunggu Admin</SelectItem>
+            <SelectItem value="SENT_TO_SUPPLIER">Dikirim ke Supplier</SelectItem>
+            <SelectItem value="CONFIRMED">Dikonfirmasi Supplier</SelectItem>
+            <SelectItem value="PAID">Sudah Dibayar</SelectItem>
+            <SelectItem value="CANCELLED">Dibatalkan</SelectItem>
           </SelectContent>
         </Select>
         <Select value={typeFilter} onValueChange={setTypeFilter}>
@@ -162,14 +159,29 @@ export default function PurchaseOrdersPage() {
                       {po.customer?.companyName || po.supplier?.supplierName || po.branch?.name || "-"}
                     </TableCell>
                     <TableCell>Rp {po.grandTotal.toLocaleString("id-ID")}</TableCell>
-                    <TableCell>{po.status}</TableCell>
+                    <TableCell>
+                      <Badge className={`border-0 text-xs ${
+                        po.status === "DRAFT" ? "bg-muted text-muted-foreground" :
+                        po.status === "SUBMITTED" ? "bg-blue-100 text-blue-700 dark:bg-blue-900/40 dark:text-blue-300" :
+                        po.status === "SENT_TO_SUPPLIER" ? "bg-orange-100 text-orange-700 dark:bg-orange-900/40 dark:text-orange-300" :
+                        po.status === "CONFIRMED" ? "bg-yellow-100 text-yellow-700 dark:bg-yellow-900/40 dark:text-yellow-300" :
+                        po.status === "PAID" ? "bg-green-100 text-green-700 dark:bg-green-900/40 dark:text-green-300" :
+                        po.status === "CANCELLED" ? "bg-red-100 text-red-700 dark:bg-red-900/40 dark:text-red-300" :
+                        "bg-muted text-muted-foreground"
+                      }`}>
+                        {{
+                          DRAFT: "Draft",
+                          SUBMITTED: "Menunggu Admin",
+                          SENT_TO_SUPPLIER: "Dikirim ke Supplier",
+                          CONFIRMED: "Dikonfirmasi Supplier",
+                          PAID: "Sudah Dibayar",
+                          CANCELLED: "Dibatalkan",
+                        }[po.status] ?? po.status}
+                      </Badge>
+                    </TableCell>
                     <TableCell className="text-right">
                       <Button variant="ghost" size="sm" asChild>
                         <Link to={`/admin/purchase-orders/${po.id}`}>Lihat Detail</Link>
-                      </Button>
-                      <Button variant="ghost" size="sm" onClick={() => handleDownloadPdf(po.id, po.poNo)}>
-                        <FileDown className="w-4 h-4 mr-2" />
-                        PDF
                       </Button>
                     </TableCell>
                   </TableRow>

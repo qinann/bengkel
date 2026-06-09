@@ -180,7 +180,7 @@ export default function CreatePurchaseOrderPage() {
   }, [selectedPrId, approvedPrs]);
 
   const subtotal = useMemo(() => poItems.reduce((acc, item) => acc + item.totalPrice, 0), [poItems]);
-  const tax = Math.floor(subtotal * 0.1); // Asumsi pajak 10%
+  const tax = Math.floor(subtotal * 0.11);
   const shippingCost = 0; // Asumsi biaya pengiriman 0
   const grandTotal = subtotal + tax + shippingCost;
 
@@ -454,7 +454,7 @@ export default function CreatePurchaseOrderPage() {
               <span className="text-sm">Rp {subtotal.toLocaleString("id-ID")}</span>
             </div>
             <div className="flex justify-between">
-              <span className="text-sm font-medium">Pajak (10%):</span>
+              <span className="text-sm font-medium">Pajak (11%):</span>
               <span className="text-sm">Rp {tax.toLocaleString("id-ID")}</span>
             </div>
             <div className="flex justify-between">

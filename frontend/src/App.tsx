@@ -25,6 +25,10 @@ import PurchaseOrderDetailPage from "./pages/PurchaseOrderDetailPage"; // Import
 import PurchaseRequestsPage from "./pages/PurchaseRequestsPage"; // Import halaman PR
 import CreatePurchaseRequestPage from "./pages/CreatePurchaseRequestPage"; // Import halaman buat PR
 import PurchaseRequestDetailPage from "./pages/PurchaseRequestDetailPage"; // Import halaman detail PR
+import EditPurchaseRequestPage from "./pages/EditPurchaseRequestPage";
+import SparePartCategoriesPage from "./pages/SparePartCategoriesPage"; // Import halaman Kategori Suku Cadang
+import InvoicesPage from "./pages/InvoicesPage";
+import InvoiceDetailPage from "./pages/InvoiceDetailPage";
 
 const queryClient = new QueryClient();
 
@@ -66,7 +70,11 @@ const App = () => (
                     <Route path="purchase-orders/:id" element={<PurchaseOrderDetailPage />} />
                     <Route path="purchase-requests" element={<PurchaseRequestsPage />} />
                     <Route path="purchase-requests/new" element={<CreatePurchaseRequestPage />} />
+                    <Route path="purchase-requests/:id/edit" element={<EditPurchaseRequestPage />} />
                     <Route path="purchase-requests/:id" element={<PurchaseRequestDetailPage />} />
+                    <Route path="spare-part-categories" element={<SparePartCategoriesPage />} />
+                    <Route path="invoices" element={<InvoicesPage />} />
+                    <Route path="invoices/:id" element={<InvoiceDetailPage />} />
                     <Route path="*" element={<NotFound />} />
                   </Routes>
                 </AppLayout>

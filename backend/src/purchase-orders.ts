@@ -35,14 +35,14 @@ function calculatePoTotals(items: z.infer<typeof poItemSchema>[]) {
     subtotal += item.quantity * item.unitPrice;
   }
   // Contoh sederhana, pajak 10%, biaya pengiriman 0
-  const tax = Math.floor(subtotal * 0.1);
+  const tax = Math.floor(subtotal * 0.11);
   const shippingCost = 0;
   const grandTotal = subtotal + tax + shippingCost;
   return { subtotal, tax, shippingCost, grandTotal };
 }
 
 // GET all Purchase Orders
-router.get("/", requireAuth, requireRole(["SUPER_ADMIN_ISS", "ADMIN_OPERASIONAL_ISS", "ADMIN_CABANG", "SUPPLIER", "FINANCE_ISS", "MANAGEMENT_ISS"]), async (req: AuthenticatedRequest, res) => {
+router.get("/", requireAuth, requireRole(["SUPER_ADMIN_ISS", "ADMIN_OPERASIONAL_ISS", "ADMIN_CABANG", "ADMIN_CUSTOMER_PUSAT", "SUPPLIER", "FINANCE_ISS", "MANAGEMENT_ISS"]), async (req: AuthenticatedRequest, res) => {
   const querySchema = z.object({
     q: z.string().optional(),
     status: z.enum(["DRAFT", "SUBMITTED", "APPROVED", "REJECTED", "COMPLETED", "CANCELLED"]).optional(),
@@ -73,16 +73,11 @@ router.get("/", requireAuth, requireRole(["SUPER_ADMIN_ISS", "ADMIN_OPERASIONAL_
 
   // Filter berdasarkan role pengguna yang login
   if (req.auth?.roleName === "SUPPLIER") {
-    where.supplierId = req.auth.userId; // Hanya PO yang terkait dengan supplier ini
+    where.status = { in: ["SENT_TO_SUPPLIER", "CONFIRMED", "PAID", "DELIVERED", "RECEIVED"] };
   } else if (req.auth?.roleName === "ADMIN_CABANG") {
     const user = await prisma.user.findUnique({ where: { id: req.auth.userId } });
     if (user?.branchId) {
       where.branchId = user.branchId; // Hanya PO yang terkait dengan cabang ini
-    }
-  } else if (req.auth?.roleName === "ADMIN_CUSTOMER_PUSAT") {
-    const user = await prisma.user.findUnique({ where: { id: req.auth.userId } });
-    if (user?.customerId) {
-      where.customerId = user.customerId; // Hanya PO yang terkait dengan customer ini
     }
   }
 
@@ -105,7 +100,7 @@ router.get("/", requireAuth, requireRole(["SUPER_ADMIN_ISS", "ADMIN_OPERASIONAL_
 });
 
 // GET single Purchase Order by ID
-router.get("/:id", requireAuth, requireRole(["SUPER_ADMIN_ISS", "ADMIN_OPERASIONAL_ISS", "ADMIN_CABANG", "SUPPLIER", "FINANCE_ISS", "MANAGEMENT_ISS"]), async (req: AuthenticatedRequest, res) => {
+router.get("/:id", requireAuth, requireRole(["SUPER_ADMIN_ISS", "ADMIN_OPERASIONAL_ISS", "ADMIN_CABANG", "ADMIN_CUSTOMER_PUSAT", "SUPPLIER", "FINANCE_ISS", "MANAGEMENT_ISS"]), async (req: AuthenticatedRequest, res) => {
   const id = Number(req.params.id);
   if (!Number.isFinite(id)) return res.status(400).json({ error: "BAD_REQUEST" });
 
@@ -118,16 +113,17 @@ router.get("/:id", requireAuth, requireRole(["SUPER_ADMIN_ISS", "ADMIN_OPERASION
       pr: { select: { prNo: true } },
       items: {
         include: {
-          sparePart: { select: { name: true, partCode: true } },
+          sparePart: { select: { name: true, partCode: true, sellPrice: true } },
         },
       },
+      invoices: { select: { attachmentUrl: true, notes: true, status: true }, take: 1 },
     },
   });
 
   if (!purchaseOrder) return res.status(404).json({ error: "NOT_FOUND" });
 
   // Validasi akses berdasarkan role
-  if (req.auth?.roleName === "SUPPLIER" && purchaseOrder.supplierId !== req.auth.userId) {
+  if (req.auth?.roleName === "SUPPLIER" && !["SENT_TO_SUPPLIER", "CONFIRMED", "PAID", "DELIVERED", "RECEIVED"].includes(purchaseOrder.status)) {
     return res.status(403).json({ error: "FORBIDDEN" });
   }
   if (req.auth?.roleName === "ADMIN_CABANG") {
@@ -136,13 +132,6 @@ router.get("/:id", requireAuth, requireRole(["SUPER_ADMIN_ISS", "ADMIN_OPERASION
       return res.status(403).json({ error: "FORBIDDEN" });
     }
   }
-  if (req.auth?.roleName === "ADMIN_CUSTOMER_PUSAT") {
-    const user = await prisma.user.findUnique({ where: { id: req.auth.userId } });
-    if (user?.customerId && purchaseOrder.customerId !== user.customerId) {
-      return res.status(403).json({ error: "FORBIDDEN" });
-    }
-  }
-
   return res.json(purchaseOrder);
 });
 
@@ -242,8 +231,277 @@ router.delete("/:id", requireAuth, requireRole(["SUPER_ADMIN_ISS", "ADMIN_OPERAS
   return res.status(204).send();
 });
 
+// POST submit PO to Super Admin
+router.post("/:id/submit", requireAuth, requireRole(["SUPER_ADMIN_ISS", "ADMIN_OPERASIONAL_ISS", "ADMIN_CUSTOMER_PUSAT"]), async (req: AuthenticatedRequest, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isFinite(id)) return res.status(400).json({ error: "BAD_REQUEST" });
+
+    const po = await prisma.purchaseOrder.findUnique({ where: { id } });
+    if (!po) return res.status(404).json({ error: "NOT_FOUND" });
+    if (po.status !== "DRAFT") return res.status(400).json({ error: "PO_NOT_DRAFT" });
+
+    const updated = await prisma.purchaseOrder.update({
+      where: { id },
+      data: { status: "SUBMITTED" },
+    });
+    return res.json(updated);
+  } catch (err) {
+    console.error(err);
+    return res.status(500).json({ error: "INTERNAL_ERROR" });
+  }
+});
+
+// POST send PO to supplier
+router.post("/:id/send-to-supplier", requireAuth, requireRole(["SUPER_ADMIN_ISS", "ADMIN_OPERASIONAL_ISS"]), async (req: AuthenticatedRequest, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isFinite(id)) return res.status(400).json({ error: "BAD_REQUEST" });
+
+    const po = await prisma.purchaseOrder.findUnique({ where: { id } });
+    if (!po) return res.status(404).json({ error: "NOT_FOUND" });
+    if (po.status !== "SUBMITTED") return res.status(400).json({ error: "PO_NOT_SUBMITTED" });
+
+    const updated = await prisma.purchaseOrder.update({
+      where: { id },
+      data: { status: "SENT_TO_SUPPLIER" },
+    });
+    return res.json(updated);
+  } catch (err) {
+    console.error(err);
+    return res.status(500).json({ error: "INTERNAL_ERROR" });
+  }
+});
+
+// POST supplier confirms PO
+router.post("/:id/confirm", requireAuth, requireRole(["SUPER_ADMIN_ISS", "ADMIN_OPERASIONAL_ISS", "SUPPLIER"]), async (req: AuthenticatedRequest, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isFinite(id)) return res.status(400).json({ error: "BAD_REQUEST" });
+
+    const po = await prisma.purchaseOrder.findUnique({ where: { id } });
+    if (!po) return res.status(404).json({ error: "NOT_FOUND" });
+    if (po.status !== "SENT_TO_SUPPLIER") return res.status(400).json({ error: "PO_NOT_SENT_TO_SUPPLIER" });
+
+    const poWithItems = await prisma.purchaseOrder.findUnique({
+      where: { id },
+      include: { items: { include: { sparePart: true } } },
+    });
+
+    const latestInv = await prisma.invoice.findFirst({ orderBy: { id: "desc" }, select: { invoiceNo: true } });
+    const invMatch = latestInv?.invoiceNo?.match(/(\d+)$/);
+    const invoiceNo = `INV-${String((invMatch ? parseInt(invMatch[1]) : 0) + 1).padStart(5, "0")}`;
+
+    const invItems = poWithItems!.items.map((item) => ({
+      description: item.sparePart?.name ?? "Item",
+      sparePartId: item.sparePartId,
+      quantity: item.quantity,
+      unitPrice: item.unitPrice,
+      totalPrice: item.totalPrice,
+    }));
+
+    await prisma.invoice.create({
+      data: {
+        invoiceNo,
+        type: "SUPPLIER",
+        poId: id,
+        branchId: poWithItems!.branchId,
+        subtotal: poWithItems!.subtotal,
+        grandTotal: poWithItems!.grandTotal,
+        status: "ISSUED",
+        items: { create: invItems },
+      },
+    });
+
+    const updated = await prisma.purchaseOrder.update({
+      where: { id },
+      data: { status: "CONFIRMED" },
+    });
+    return res.json(updated);
+  } catch (err) {
+    console.error(err);
+    return res.status(500).json({ error: "INTERNAL_ERROR" });
+  }
+});
+
+// POST finance marks PO as paid
+router.post("/:id/pay", requireAuth, requireRole(["SUPER_ADMIN_ISS", "ADMIN_OPERASIONAL_ISS", "FINANCE_ISS", "ADMIN_CUSTOMER_PUSAT", "ADMIN_CABANG", "ADMIN_GUDANG"]), async (req: AuthenticatedRequest, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isFinite(id)) return res.status(400).json({ error: "BAD_REQUEST" });
+
+    const po = await prisma.purchaseOrder.findUnique({ where: { id } });
+    if (!po) return res.status(404).json({ error: "NOT_FOUND" });
+    if (po.status !== "CONFIRMED") return res.status(400).json({ error: "PO_NOT_CONFIRMED" });
+
+    const { notes, proofBase64 } = req.body ?? {};
+    const proofRequired = ["FINANCE_ISS"].includes(req.auth?.roleName ?? "");
+    if (proofRequired && !proofBase64) return res.status(400).json({ error: "PROOF_REQUIRED" });
+
+    await prisma.$transaction(async (tx) => {
+      await tx.purchaseOrder.update({ where: { id }, data: { status: "PAID" } });
+
+      // Simpan bukti ke Invoice terkait
+      const invoice = await tx.invoice.findFirst({ where: { poId: id } });
+      if (invoice) {
+        await tx.invoice.update({
+          where: { id: invoice.id },
+          data: { status: "PAID", notes: notes || invoice.notes, attachmentUrl: proofBase64 },
+        });
+      }
+    });
+
+    const updated = await prisma.purchaseOrder.findUnique({ where: { id } });
+    return res.json(updated);
+  } catch (err) {
+    console.error(err);
+    return res.status(500).json({ error: "INTERNAL_ERROR" });
+  }
+});
+
+// POST supplier ships goods after payment
+router.post("/:id/ship", requireAuth, requireRole(["SUPER_ADMIN_ISS", "ADMIN_OPERASIONAL_ISS", "SUPPLIER"]), async (req: AuthenticatedRequest, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isFinite(id)) return res.status(400).json({ error: "BAD_REQUEST" });
+
+    const po = await prisma.purchaseOrder.findUnique({ where: { id } });
+    if (!po) return res.status(404).json({ error: "NOT_FOUND" });
+    if (po.status !== "PAID") return res.status(400).json({ error: "PO_NOT_PAID" });
+
+    const updated = await prisma.purchaseOrder.update({
+      where: { id },
+      data: { status: "DELIVERED" },
+    });
+    return res.json(updated);
+  } catch (err) {
+    console.error(err);
+    return res.status(500).json({ error: "INTERNAL_ERROR" });
+  }
+});
+
+// POST admin CP/cabang confirms goods received — updates stock
+router.post("/:id/receive", requireAuth, requireRole(["SUPER_ADMIN_ISS", "ADMIN_OPERASIONAL_ISS", "ADMIN_CUSTOMER_PUSAT", "ADMIN_CABANG"]), async (req: AuthenticatedRequest, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isFinite(id)) return res.status(400).json({ error: "BAD_REQUEST" });
+
+    const po = await prisma.purchaseOrder.findUnique({
+      where: { id },
+      include: {
+        items: true,
+        pr: { select: { warehouseId: true } },
+      },
+    });
+    if (!po) return res.status(404).json({ error: "NOT_FOUND" });
+    if (po.status !== "DELIVERED") return res.status(400).json({ error: "PO_NOT_DELIVERED" });
+
+    const warehouseId = po.pr?.warehouseId ?? null;
+
+    await prisma.$transaction(async (tx) => {
+      // Update stok suku cadang jika ada warehouseId dari PR
+      if (warehouseId) {
+        for (const item of po.items) {
+          await tx.inventoryStock.upsert({
+            where: { warehouseId_sparePartId: { warehouseId, sparePartId: item.sparePartId } },
+            update: { quantity: { increment: item.quantity } },
+            create: { warehouseId, sparePartId: item.sparePartId, quantity: item.quantity },
+          });
+        }
+      }
+
+      await tx.purchaseOrder.update({
+        where: { id },
+        data: { status: "RECEIVED" },
+      });
+    });
+
+    const updated = await prisma.purchaseOrder.findUnique({ where: { id } });
+    return res.json(updated);
+  } catch (err) {
+    console.error(err);
+    return res.status(500).json({ error: "INTERNAL_ERROR" });
+  }
+});
+
+// POST admin/cabang confirms goods received
+router.post("/:id/receive", requireAuth, requireRole(["SUPER_ADMIN_ISS", "ADMIN_OPERASIONAL_ISS", "ADMIN_CUSTOMER_PUSAT", "ADMIN_CABANG"]), async (req: AuthenticatedRequest, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isFinite(id)) return res.status(400).json({ error: "BAD_REQUEST" });
+
+    const po = await prisma.purchaseOrder.findUnique({ where: { id } });
+    if (!po) return res.status(404).json({ error: "NOT_FOUND" });
+    if (po.status !== "DELIVERED") return res.status(400).json({ error: "PO_NOT_DELIVERED" });
+
+    const updated = await prisma.purchaseOrder.update({
+      where: { id },
+      data: { status: "RECEIVED" },
+    });
+    return res.json(updated);
+  } catch (err) {
+    console.error(err);
+    return res.status(500).json({ error: "INTERNAL_ERROR" });
+  }
+});
+
+// POST create customer invoice to bill CP/Cabang at harga jual
+router.post("/:id/create-customer-invoice", requireAuth, requireRole(["SUPER_ADMIN_ISS", "ADMIN_OPERASIONAL_ISS", "FINANCE_ISS"]), async (req: AuthenticatedRequest, res) => {
+  try {
+    const id = Number(req.params.id);
+    if (!Number.isFinite(id)) return res.status(400).json({ error: "BAD_REQUEST" });
+
+    const po = await prisma.purchaseOrder.findUnique({
+      where: { id },
+      include: { items: { include: { sparePart: { select: { name: true, sellPrice: true } } } } },
+    });
+    if (!po) return res.status(404).json({ error: "NOT_FOUND" });
+    if (po.status !== "RECEIVED") return res.status(400).json({ error: "PO_NOT_RECEIVED" });
+
+    const existing = await prisma.invoice.findFirst({ where: { poId: id, type: "CUSTOMER" } });
+    if (existing) return res.status(400).json({ error: "CUSTOMER_INVOICE_ALREADY_EXISTS", invoiceId: existing.id });
+
+    const latestInv = await prisma.invoice.findFirst({ orderBy: { id: "desc" }, select: { invoiceNo: true } });
+    const invMatch = latestInv?.invoiceNo?.match(/(\d+)$/);
+    const invoiceNo = `INV-${String((invMatch ? parseInt(invMatch[1]) : 0) + 1).padStart(5, "0")}`;
+
+    const invItems = po.items.map((item) => ({
+      description: item.sparePart.name,
+      sparePartId: item.sparePartId,
+      quantity: item.quantity,
+      unitPrice: item.sparePart.sellPrice,
+      totalPrice: item.quantity * item.sparePart.sellPrice,
+    }));
+
+    const subtotal = invItems.reduce((s, i) => s + i.totalPrice, 0);
+    const tax = Math.floor(subtotal * 0.11);
+    const grandTotal = subtotal + tax;
+
+    const [invoice] = await prisma.$transaction([
+      prisma.invoice.create({
+        data: {
+          invoiceNo,
+          type: "CUSTOMER",
+          poId: id,
+          branchId: po.branchId,
+          subtotal,
+          grandTotal,
+          status: "ISSUED",
+          items: { create: invItems },
+        },
+      }),
+      prisma.purchaseOrder.update({ where: { id }, data: { status: "INVOICED" } }),
+    ]);
+
+    return res.status(201).json(invoice);
+  } catch (err) {
+    console.error(err);
+    return res.status(500).json({ error: "INTERNAL_ERROR" });
+  }
+});
+
 // GET PDF for Purchase Order
-router.get("/:id/pdf", requireAuth, requireRole(["SUPER_ADMIN_ISS", "ADMIN_OPERASIONAL_ISS", "ADMIN_CABANG", "SUPPLIER", "FINANCE_ISS", "MANAGEMENT_ISS"]), async (req: AuthenticatedRequest, res) => {
+router.get("/:id/pdf", requireAuth, requireRole(["SUPER_ADMIN_ISS", "ADMIN_OPERASIONAL_ISS", "ADMIN_CABANG", "ADMIN_CUSTOMER_PUSAT", "SUPPLIER", "FINANCE_ISS", "MANAGEMENT_ISS"]), async (req: AuthenticatedRequest, res) => {
   const id = Number(req.params.id);
   if (!Number.isFinite(id)) return res.status(400).json({ error: "BAD_REQUEST" });
 
