@@ -16,6 +16,7 @@ import usersRouter from "./users.js";
 import vehiclesRouter from "./vehicles.js";
 import workOrdersRouter from "./work-orders.js";
 import notificationsRouter from "./notifications.js";
+import suppliersRouter from "./suppliers.js";
 
 const app = express();
 app.use(express.json({ limit: "2mb" }));
@@ -477,6 +478,7 @@ app.use("/purchase-requests", purchaseRequestsRouter);
 app.use("/invoices", invoicesRouter);
 app.use("/spare-part-categories", sparePartCategoriesRouter);
 app.use("/notifications", notificationsRouter);
+app.use("/suppliers-mgmt", suppliersRouter);
 
 const port = Number(process.env.PORT ?? 3001);
 app.listen(port, () => {

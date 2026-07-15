@@ -29,6 +29,7 @@ import EditPurchaseRequestPage from "./pages/EditPurchaseRequestPage";
 import SparePartCategoriesPage from "./pages/SparePartCategoriesPage"; // Import halaman Kategori Suku Cadang
 import InvoicesPage from "./pages/InvoicesPage";
 import InvoiceDetailPage from "./pages/InvoiceDetailPage";
+import SuppliersPage from "./pages/SuppliersPage";
 
 const queryClient = new QueryClient();
 
@@ -75,6 +76,7 @@ const App = () => (
                     <Route path="spare-part-categories" element={<SparePartCategoriesPage />} />
                     <Route path="invoices" element={<InvoicesPage />} />
                     <Route path="invoices/:id" element={<InvoiceDetailPage />} />
+                    <Route path="suppliers" element={<SuppliersPage />} />
                     <Route path="*" element={<NotFound />} />
                   </Routes>
                 </AppLayout>

@@ -21,6 +21,7 @@ import {
   FileText,
   Tags,
   Receipt,
+  Factory,
 } from "lucide-react";
 import { NavLink } from "@/components/NavLink";
 import { cn } from "@/lib/utils";
@@ -96,6 +97,12 @@ const navConfig = [
     icon: Receipt,
     notifKey: "invoices" as const,
     roles: ["SUPER_ADMIN_ISS", "ADMIN_OPERASIONAL_ISS", "FINANCE_ISS", "MANAGEMENT_ISS", "ADMIN_CUSTOMER_PUSAT", "ADMIN_CABANG", "ADMIN_GUDANG"],
+  },
+  {
+    title: "Supplier",
+    url: "/admin/suppliers",
+    icon: Factory,
+    roles: ["SUPER_ADMIN_ISS", "ADMIN_OPERASIONAL_ISS", "FINANCE_ISS", "MANAGEMENT_ISS", "ADMIN_CUSTOMER_PUSAT", "ADMIN_CABANG"],
   },
   {
     title: "Kendaraan",

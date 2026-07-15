@@ -135,11 +135,6 @@ export default function WarehousesPage() {
   const isAdminGudang = user?.role === "ADMIN_GUDANG";
   const canCreate = isSuperAdmin || user?.role === "ADMIN_CUSTOMER_PUSAT" || isAdminCabang;
   const showActions = canCreate || isAdminGudang;
-  const lockedBranch = isAdminCabang
-    ? (user?.branch ?? null)
-    : isAdminGudang
-      ? (editTarget?.branch ?? null)
-      : null;
 
   const [data, setData] = useState<WarehouseRow[]>([]);
   const [branches, setBranches] = useState<Branch[]>([]);
@@ -151,6 +146,12 @@ export default function WarehousesPage() {
   const [creating, setCreating] = useState(false);
 
   const [editTarget, setEditTarget] = useState<WarehouseRow | null>(null);
+
+  const lockedBranch = isAdminCabang
+    ? (user?.branch ?? null)
+    : isAdminGudang
+      ? (editTarget?.branch ?? null)
+      : null;
   const [editForm, setEditForm] = useState(emptyForm);
   const [saving, setSaving] = useState(false);
 
